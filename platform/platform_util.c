@@ -20,6 +20,11 @@
 #include <windows.h>
 #endif
 
+#if defined(NEXTP8)
+#include <nextp8.h>
+#include <mmio.h>
+#endif
+
 // Detect platforms known to support explicit_bzero()
 #if defined(__GLIBC__) && (__GLIBC__ >= 2) && (__GLIBC_MINOR__ >= 25)
 /* Note: requires _GNU_SOURCE when compiling with -pedantic */
@@ -235,6 +240,11 @@ mbedtls_ms_time_t mbedtls_ms_time(void)
     current_ms = ((mbedtls_ms_time_t) ct.dwLowDateTime +
                   ((mbedtls_ms_time_t) (ct.dwHighDateTime) << 32LL))/10000;
     return current_ms;
+}
+#elif defined(NEXTP8)
+mbedtls_ms_time_t mbedtls_ms_time(void)
+{
+    return MMIO_REG64(_UTIMER_1MHZ) / UINT64_C(1000);
 }
 #else
 #error "No mbedtls_ms_time available"
