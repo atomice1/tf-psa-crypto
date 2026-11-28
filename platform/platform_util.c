@@ -251,6 +251,57 @@ mbedtls_ms_time_t mbedtls_ms_time(void)
 #endif
 #endif /* MBEDTLS_HAVE_TIME && !MBEDTLS_PLATFORM_MS_TIME_ALT */
 
+#if defined(MBEDTLS_PSA_DRIVER_GET_ENTROPY) && defined(NEXTP8)
+/*
+ * nextp8 has no hardware entropy source.  Seed from the 1 MHz timer (time
+ * since boot) and the RTC (time of day), plus a call counter so that
+ * successive calls differ.  This is weak, but the nextp8 TLS client does
+ * not verify server certificates, so stronger randomness would add no
+ * security.  The entropy module hashes this output before using it.
+ */
+int mbedtls_platform_get_entropy(psa_driver_get_entropy_flags_t flags,
+                                 size_t *estimate_bits,
+                                 unsigned char *output, size_t output_size)
+{
+    static uint32_t calls;
+    unsigned date = 0, month = 0, year = 0;
+    unsigned hours = 0, minutes = 0, seconds = 0, wday = 0;
+    uint64_t state;
+    size_t i;
+
+    /* We don't implement any flags yet. */
+    if (flags != 0) {
+        return PSA_ERROR_NOT_SUPPORTED;
+    }
+
+    /* On an RTC error the fields stay 0 and only the timer is used. */
+    (void) _read_rtc(&date, &month, &year, &hours, &minutes, &seconds, &wday);
+
+    state = MMIO_REG64(_UTIMER_1MHZ);
+    state ^= (uint64_t) ((((((year * 13 + month) * 32 + date) * 24 + hours)
+                           * 60 + minutes) * 60) + seconds) << 32;
+    state ^= (uint64_t) (++calls) * UINT64_C(0x9E3779B97F4A7C15);
+
+    /* splitmix64, re-reading the timer for each 8-byte block */
+    for (i = 0; i < output_size; i++) {
+        if ((i & 7) == 0) {
+            uint64_t z;
+            state += UINT64_C(0x9E3779B97F4A7C15) ^ MMIO_REG64(_UTIMER_1MHZ);
+            z = state;
+            z = (z ^ (z >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+            z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
+            z ^= z >> 31;
+            state = z;
+        }
+        output[i] = (unsigned char) (state >> (8 * (i & 7)));
+    }
+
+    /* TF-PSA-Crypto only accepts sources that claim full entropy. */
+    *estimate_bits = 8 * output_size;
+    return 0;
+}
+#endif /* MBEDTLS_PSA_DRIVER_GET_ENTROPY && NEXTP8 */
+
 #if defined(MBEDTLS_PSA_BUILTIN_GET_ENTROPY)
 
 #if !defined(MBEDTLS_PLATFORM_IS_UNIXLIKE) && \

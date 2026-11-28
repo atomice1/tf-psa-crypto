@@ -1135,7 +1135,13 @@
  *   client-only builds (#MBEDTLS_PSA_CRYPTO_CLIENT enabled and
  *   #MBEDTLS_PSA_CRYPTO_C disabled).
  */
+#if defined(NEXTP8)
+/* nextp8 has no /dev/random or other built-in source: it uses
+ * mbedtls_platform_get_entropy() in platform/platform_util.c instead. */
+#define MBEDTLS_PSA_DRIVER_GET_ENTROPY
+#else
 #define MBEDTLS_PSA_BUILTIN_GET_ENTROPY
+#endif
 
 /** \def MBEDTLS_PSA_CRYPTO_BUILTIN_KEYS
  *
